@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>可自由微调的纯净数据看板</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 ECharts 库 -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+        /* 纯净全屏化，让图表占据绝对的主导位置 */
+        body { margin: 0; padding: 0; overflow: hidden; }
+        .chart-container { 
+            height: 85vh; 
+            width: 100%; 
+        }
+        /* 琉璃质感背景 */
+        .glass-bg {
+            background: linear-gradient(135deg, #f0f9ff 0%, #e0e7ff 50%, #f3e8ff 100%);
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            box-shadow: 0 15px 50px -12px rgba(0, 0, 0, 0.15);
+        }
+        /* 美化滑块 */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 6px; background: #e2e8f0; border-radius: 3px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px; width: 16px; border-radius: 50%;
+            background: #6366f1;
+            margin-top: -5px; cursor: pointer; transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+    </style>
+</head>
+<body class="glass-bg font-sans text-slate-800 h-screen flex flex-col p-4 md:p-6">
+    
+    <!-- 极简头部 -->
+    <div class="flex justify-between items-center mb-4 px-2">
+        <div>
+            <h1 class="text-2xl md:text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-indigo-600 tracking-tight">
+                新客获取与链路转化大盘
+            </h1>
+            <p class="text-slate-500 mt-1 text-sm flex items-center gap-2 font-medium">
+                <span class="relative flex h-2 w-2">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
+                </span>
+                点击图表中的柱子或折线点，即可自由微调数字位置
+            </p>
+        </div>
+        <button id="export-btn" class="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-bold py-2.5 px-6 rounded-xl shadow-lg shadow-indigo-200 transition-transform active:scale-95 flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            导出纯净图表
+        </button>
+    </div>
+
+    <!-- 图表核心展示区 -->
+    <div class="relative flex-grow bg-white/70 border border-white shadow-[inset_0_2px_20px_rgba(255,255,255,0.7)] rounded-3xl p-4 overflow-hidden">
+        
+        <!-- ECharts 容器 -->
+        <div id="main-chart" class="chart-container"></div>
+
+        <!-- 绝对定位的浮动编辑面板 (默认隐藏) -->
+        <div id="tuner-panel" class="absolute top-6 right-6 glass-panel rounded-2xl p-5 w-72 transition-opacity duration-300 opacity-0 pointer-events-none z-50">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V4z" /></svg>
+                    数据位置微调器
+                </h3>
+                <button id="close-tuner" class="text-slate-400 hover:text-red-500 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+            
+            <div class="bg-indigo-50 text-indigo-700 font-bold text-sm text-center py-2 rounded-lg mb-4 truncate px-2" id="tuner-target-name">
+                等待选择节点...
+            </div>
+
+            <div class="mb-5">
+                <div class="flex justify-between text-xs font-bold text-slate-500 mb-2">
+                    <span>左右偏移 (X)</span>
+                    <span id="val-x" class="text-indigo-600 w-8 text-right">0</span>
+                </div>
+                <input type="range" id="slider-x" min="-120" max="120" value="0" class="w-full">
+            </div>
+            
+            <div class="mb-2">
+                <div class="flex justify-between text-xs font-bold text-slate-500 mb-2">
+                    <span>上下偏移 (Y)</span>
+                    <span id="val-y" class="text-indigo-600 w-8 text-right">0</span>
+                </div>
+                <input type="range" id="slider-y" min="-120" max="120" value="0" class="w-full">
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const chart = echarts.init(document.getElementById('main-chart'));
+        
+        const getGradientVertical = (colorStart, colorEnd) => {
+            return new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: colorStart },
+                { offset: 1, color: colorEnd }
+            ]);
+        };
+
+        const categories = ['品牌采购资源包\n(天猫+京东)', '关键词搜索&卡位\n(合计)', '兴趣人群推送\n(合计)'];
+        
+        // 将数据对象化，以便单独存储各自的 offset 偏移量状态
+        const clickData = [96530, 78680, 75324].map(v => ({ value: v }));      
+        const addCartData = [103400, 32075, 43627].map(v => ({ value: v }));   
+        const roiData = [9.39, 8.33, 10.20].map(v => ({ value: v }));          
+        const ctrData = [18.03, 4.67, 1.42].map(v => ({ value: v }));          
+        const cvrData = [22.81, 8.27, 7.87].map(v => ({ value: v }));          
+
+        const formatBigNumber = (val) => {
+            return val >= 10000 ? (val / 10000).toFixed(1) + '万' : val;
+        };
+
+        // 定义图表默认配置
+        const option = {
+            backgroundColor: 'transparent',
+            tooltip: {
+                trigger: 'axis',
+                axisPointer: { type: 'shadow' },
+                backgroundColor: 'rgba(255, 255, 255, 0.95)',
+                backdropFilter: 'blur(10px)',
+                borderColor: '#e2e8f0',
+                padding: [10, 15]
+            },
+            legend: {
+                data: ['点击量', '加购人数', 'ROI', 'CTR(%)', 'CVR(%)'],
+                top: '2%',
+                itemGap: 30,
+                textStyle: { fontSize: 13, color: '#475569', fontWeight: 'bold' }
+            },
+            grid: {
+                left: '4%', right: '15%', top: '15%', bottom: '8%', containLabel: true
+            },
+            xAxis: {
+                type: 'category', data: categories,
+                axisLine: { lineStyle: { color: '#cbd5e1' } },
+                axisTick: { show: false },
+                axisLabel: { fontSize: 13, color: '#475569', fontWeight: 'bold', lineHeight: 20 }
+            },
+            yAxis: [
+                { type: 'value', name: '流量与加购 (人/次)', max: 120000, nameTextStyle: { color: '#64748b', padding: [0, 30, 0, 0] }, splitLine: { lineStyle: { type: 'dashed', color: '#e2e8f0' } }, boundaryGap: [0, '20%'], axisLabel: { color: '#64748b' } },
+                { type: 'value', name: 'ROI', position: 'right', max: 12, nameTextStyle: { color: '#ea580c', padding: [0, 0, 0, 20] }, splitLine: { show: false }, boundaryGap: [0, '20%'], axisLabel: { color: '#ea580c', fontWeight: 'bold' } },
+                { type: 'value', name: '转化比率 (%)', position: 'right', offset: 80, max: 30, nameTextStyle: { color: '#9333ea', padding: [0, 0, 0, 30] }, splitLine: { show: false }, boundaryGap: [0, '20%'], axisLabel: { formatter: '{value}%', color: '#9333ea', fontWeight: 'bold' } }
+            ],
+            series: [
+                {
+                    name: '点击量', type: 'bar', yAxisIndex: 0, barGap: '20%', barMaxWidth: 45, 
+                    itemStyle: { color: getGradientVertical('#0ea5e9', '#38bdf8'), borderRadius: [6,6,0,0] },
+                    label: { show: true, position: 'top', offset: [0, 0], formatter: (p) => formatBigNumber(p.value), fontSize: 12, color: '#0284c7', fontWeight: 'bold' },
+                    data: clickData
+                },
+                {
+                    name: '加购人数', type: 'bar', yAxisIndex: 0, barMaxWidth: 45, 
+                    itemStyle: { color: getGradientVertical('#3b82f6', '#818cf8'), borderRadius: [6,6,0,0] },
+                    label: { show: true, position: 'top', offset: [0, 0], formatter: (p) => formatBigNumber(p.value), fontSize: 12, color: '#2563eb', fontWeight: 'bold' },
+                    data: addCartData
+                },
+                {
+                    name: 'ROI', type: 'bar', yAxisIndex: 1, barMaxWidth: 45, 
+                    itemStyle: { color: getGradientVertical('#f59e0b', '#fcd34d'), borderRadius: [6,6,0,0] },
+                    label: { show: true, position: 'top', offset: [0, 0], formatter: '{c}', fontSize: 13, color: '#d97706', fontWeight: '900' },
+                    data: roiData
+                },
+                {
+                    name: 'CVR(%)', type: 'line', yAxisIndex: 2, z: 10, smooth: true, symbol: 'circle', symbolSize: 12, 
+                    lineStyle: { width: 4 }, itemStyle: { color: '#a855f7', shadowColor: 'rgba(168,85,247,0.4)', shadowBlur: 8 },
+                    // 设置基础偏移量作为默认值，后续可自由编辑
+                    label: { show: true, position: 'top', offset: [35, -5], formatter: 'CVR: {c}%', fontSize: 12, fontWeight: '900', color: '#7e22ce', backgroundColor: 'rgba(255,255,255,0.9)', borderColor: '#a855f7', borderWidth: 1, padding: [4, 6], borderRadius: 6 },
+                    data: cvrData
+                },
+                {
+                    name: 'CTR(%)', type: 'line', yAxisIndex: 2, z: 10, smooth: true, symbol: 'circle', symbolSize: 12, 
+                    lineStyle: { width: 4, type: 'dashed' }, itemStyle: { color: '#10b981', shadowColor: 'rgba(16,185,129,0.4)', shadowBlur: 8 },
+                    label: { show: true, position: 'bottom', offset: [35, 5], formatter: 'CTR: {c}%', fontSize: 12, fontWeight: '900', color: '#059669', backgroundColor: 'rgba(255,255,255,0.9)', borderColor: '#10b981', borderWidth: 1, padding: [4, 6], borderRadius: 6 },
+                    data: ctrData
+                }
+            ]
+        };
+
+        chart.setOption(option);
+
+        // ========================== 可视化微调逻辑 ==========================
+        let activeSeriesIndex = -1;
+        let activeDataIndex = -1;
+        
+        const tunerPanel = document.getElementById('tuner-panel');
+        const titleTarget = document.getElementById('tuner-target-name');
+        const sliderX = document.getElementById('slider-x');
+        const sliderY = document.getElementById('slider-y');
+        const valX = document.getElementById('val-x');
+        const valY = document.getElementById('val-y');
+
+        // 监听图表点击事件
+        chart.on('click', function (params) {
+            // 只有点击具体的系列数据（柱子或折线点）才触发
+            if (params.componentType === 'series') {
+                activeSeriesIndex = params.seriesIndex;
+                activeDataIndex = params.dataIndex;
+                
+                // 清理换行符以适应单行标题显示
+                const cleanCategoryName = params.name.replace(/\n/g, ' ');
+                titleTarget.innerText = `[${cleanCategoryName}] - ${params.seriesName}`;
+
+                // 获取当前该节点的 offset（如果没有则回退到系列级的默认 offset，再没有则为 0,0）
+                const seriesDef = option.series[activeSeriesIndex];
+                const dataDef = seriesDef.data[activeDataIndex];
+                
+                let currentOffset = [0, 0];
+                if (dataDef.label && dataDef.label.offset) {
+                    currentOffset = dataDef.label.offset;
+                } else if (seriesDef.label && seriesDef.label.offset) {
+                    currentOffset = [...seriesDef.label.offset]; // 必须拷贝数组避免引用污染
+                }
+
+                // 同步滑块和显示数值
+                sliderX.value = currentOffset[0];
+                sliderY.value = currentOffset[1];
+                valX.innerText = currentOffset[0];
+                valY.innerText = currentOffset[1];
+
+                // 显示微调面板
+                tunerPanel.classList.remove('opacity-0', 'pointer-events-none');
+                tunerPanel.classList.add('opacity-100');
+            }
+        });
+
+        // 监听滑块拖动，实时更新单个节点的标签位置
+        const handleDrag = () => {
+            if (activeSeriesIndex === -1) return;
+            
+            const x = parseInt(sliderX.value);
+            const y = parseInt(sliderY.value);
+            valX.innerText = x;
+            valY.innerText = y;
+
+            // 深拷贝当前节点数据，确保不影响同系列的其他节点
+            const dataDef = option.series[activeSeriesIndex].data[activeDataIndex];
+            
+            // 为该独立节点强制设置私有的 label 属性
+            dataDef.label = {
+                ...option.series[activeSeriesIndex].label, // 继承原本系列的字体、颜色等样式
+                show: true,
+                offset: [x, y] // 核心：覆盖偏移量
+            };
+
+            // 实时重绘图表，实现“拖哪指哪”的效果
+            chart.setOption(option);
+        };
+
+        sliderX.addEventListener('input', handleDrag);
+        sliderY.addEventListener('input', handleDrag);
+
+        // 关闭面板
+        document.getElementById('close-tuner').addEventListener('click', () => {
+            tunerPanel.classList.add('opacity-0', 'pointer-events-none');
+            tunerPanel.classList.remove('opacity-100');
+            activeSeriesIndex = -1;
+            activeDataIndex = -1;
+        });
+
+        // ========================== 导出功能 ==========================
+        document.getElementById('export-btn').addEventListener('click', function() {
+            // 导出时填充白底，使得导出的图片无需透明背景即可清晰查看
+            const imgData = chart.getDataURL({
+                type: 'png',
+                pixelRatio: 2, 
+                backgroundColor: '#ffffff'
+            });
+            const link = document.createElement('a');
+            link.href = imgData;
+            link.download = `新客获取与转化数据大图.png`;
+            link.click();
+        });
+
+        // 响应式自适应
+        window.addEventListener('resize', () => chart.resize());
+    </script>
+</body>
+</html>
